@@ -1,0 +1,29 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="332" height="190" viewBox="0 0 332 190" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="gis-map-3palettes" clip-path="url(#clip0_gis_3p)">
+<g id="grid">
+<path d="M0 30H332M0 70H332M0 110H332M0 150H332M40 0V190M100 0V190M160 0V190M220 0V190M280 0V190" stroke="#D6E2D0"/>
+</g>
+<path id="river" d="M235 -15C210 35 260 54 228 91C196 128 192 160 213 205" stroke-width="14" stroke="#BADDE9"/>
+<path id="road-casing" d="M-10 144C40 130 75 90 125 93C175 96 243 92 350 38" stroke-width="12" stroke="white"/>
+<path id="road-center" d="M-10 144C40 130 75 90 125 93C175 96 243 92 350 38" stroke-width="2" stroke="#D7DDCE"/>
+<g id="zones">
+<!-- Palette 1: Healthy / Stable (Emerald & Mint Greens) -->
+<path id="zone-03" d="M32 34L76 22L95 63L54 83L26 66L32 34Z" fill="#34D399" stroke-width="2" stroke="white"/>
+<path id="zone-01" d="M82 20L129 17L145 60L102 71L82 20Z" fill="#6EE7B7" stroke-width="2" stroke="white"/>
+<path id="zone-04" d="M46 101L85 87L113 117L86 154L41 141L46 101Z" fill="#86EFAC" stroke-width="2" stroke="white"/>
+<path id="zone-08" d="M252 23L295 15L317 47L275 63L245 52L252 23Z" fill="#A7F3D0" stroke-width="2" stroke="white"/>
+<path id="zone-14" d="M244 132L287 126L311 160L258 179L232 164L244 132Z" fill="#6EE7B7" stroke-width="2" stroke="white"/>
+<!-- Palette 2: Watch / Monitoring (Warm Amber & Ochre Golds) -->
+<path id="zone-02" d="M140 22L184 32L183 73L153 66L140 22Z" fill="#FDE68A" stroke-width="2" stroke="white"/>
+<path id="zone-05" d="M99 92L143 105L141 150L100 156L119 120L99 92Z" fill="#FCD34D" stroke-width="2" stroke="white"/>
+<path id="zone-07" d="M258 85L303 66L318 104L278 123L247 111L258 85Z" fill="#FBBF24" stroke-width="2" stroke="white"/>
+<!-- Palette 3: Disease Alert (Coral Red) -->
+<path id="zone-12" d="M155 109L194 113L198 159L155 169V109Z" fill="#F87171" stroke-width="2" stroke="white"/>
+</g>
+</g>
+<defs>
+<clipPath id="clip0_gis_3p">
+<rect width="332" height="190" fill="white"/>
+</clipPath>
+</defs>
+</svg>

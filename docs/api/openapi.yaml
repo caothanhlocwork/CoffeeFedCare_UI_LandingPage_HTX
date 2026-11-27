@@ -1,0 +1,3979 @@
+openapi: 3.0.3
+info:
+  title: CoffeeFed Care — HTX Portal API
+  version: 1.0.0
+  description: |
+    Đặc tả OpenAPI 3.0.3 (Swagger) cho Cổng Quản lý Hợp tác xã Cà phê **CoffeeFed Care (`fe_htx_chuyengia`)**.
+
+    ### Quy ước chung
+    - **Xác thực**: JWT Bearer (`Authorization: Bearer <accessToken>`). Các endpoint public dưới `/auth/*` ghi đè `security: []`.
+    - **Phân trang**: Trả về `{ data: [...], meta: { page, pageSize, totalItems, totalPages } }`.
+    - **Bảo mật Federated Learning**: Ảnh lá cà phê gốc luôn được giữ cục bộ tại thiết bị nông trại; API chỉ nhận/tổng hợp trọng số mô hình đã mã hóa và differential privacy budget (`epsilonBudget`, `gradientHash`).
+    - **Định dạng lỗi**: Chuẩn hóa theo schema `ErrorResponse` (`code`, `message`, `details`, `timestamp`).
+  contact:
+    name: CoffeeFed Care Engineering
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local Backend Development
+  - url: https://api-staging.coffeefed.vn/api/v1
+    description: Staging Environment
+  - url: https://api.coffeefed.vn/api/v1
+    description: Production Environment
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+    description: Đăng nhập, OAuth Google, đăng ký hồ sơ HTX và khôi phục mật khẩu
+  - name: Settings
+    description: Hồ sơ quản lý HTX, đổi mật khẩu, thông tin hợp tác xã và tải media
+  - name: Dashboard
+    description: Tổng quan KPI hợp tác xã theo tháng và xuất báo cáo
+  - name: Members
+    description: Quản lý thành viên HTX, trạng thái hoạt động, vùng trồng và nhật ký
+  - name: Member Requests
+    description: Xét duyệt hồ sơ nông dân xin gia nhập HTX
+  - name: Zones & Diaries
+    description: Bản đồ vùng trồng liên nông trại, đồng bộ lô đất và nhật ký canh tác
+  - name: Health Checks
+    description: Lịch sử chẩn đoán AI bệnh cà phê và khuyến nghị từ chuyên gia
+  - name: Disease Alerts
+    description: Cảnh báo dịch bệnh vùng, bản đồ ổ dịch và phát tin tới nông dân
+  - name: Knowledge Library
+    description: Thư viện tri thức canh tác cà phê, checklist thực địa và video hướng dẫn
+  - name: AI & Federated Learning
+    description: Vòng huấn luyện liên kết FL, kho phiên bản mô hình và nút nông trại biên
+
+paths:
+  # =========================================================================
+  # 1. AUTH
+  # =========================================================================
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Đăng nhập cổng quản lý HTX
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Đăng nhập thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokensResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /auth/google:
+    post:
+      tags: [Auth]
+      summary: Đăng nhập SSO bằng Google ID Token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoogleLoginRequest'
+      responses:
+        '200':
+          description: Xác thực Google thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokensResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Làm mới Access Token bằng Refresh Token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '200':
+          description: Cấp mới cặp token thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokensResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Đăng xuất và thu hồi Refresh Token hiện tại
+      responses:
+        '204':
+          description: Đăng xuất thành công
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Đăng ký tài khoản hợp tác xã mới (kèm giấy phép ĐKKD)
+      security: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - coopName
+                - taxCode
+                - province
+                - district
+                - ward
+                - address
+                - areaHa
+                - managerName
+                - phone
+                - email
+                - password
+                - agreedTerms
+                - documentFile
+              properties:
+                coopName:
+                  type: string
+                taxCode:
+                  type: string
+                province:
+                  type: string
+                district:
+                  type: string
+                ward:
+                  type: string
+                address:
+                  type: string
+                areaHa:
+                  type: number
+                  format: double
+                managerName:
+                  type: string
+                phone:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  minLength: 8
+                agreedTerms:
+                  type: boolean
+                documentFile:
+                  type: string
+                  format: binary
+                  description: Giấy phép kinh doanh / Quyết định thành lập HTX (PDF/JPG/PNG <= 10MB)
+      responses:
+        '201':
+          description: Hồ sơ đăng ký HTX đã được tiếp nhận
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisterLookupResponse'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /auth/register/lookup:
+    get:
+      tags: [Auth]
+      summary: Tra cứu trạng thái duyệt hồ sơ đăng ký HTX theo MST hoặc email
+      security: []
+      parameters:
+        - name: query
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Mã số thuế hoặc email đã đăng ký
+      responses:
+        '200':
+          description: Trạng thái hồ sơ đăng ký HTX
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisterLookupResponse'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Gửi email liên kết đặt lại mật khẩu
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotPasswordRequest'
+      responses:
+        '200':
+          description: Đã gửi hướng dẫn đặt lại mật khẩu nếu email tồn tại
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message:
+                    type: string
+
+  /auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Đặt lại mật khẩu mới bằng token khôi phục
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses:
+        '200':
+          description: Đặt lại mật khẩu thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message:
+                    type: string
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  # =========================================================================
+  # 2. SETTINGS & UPLOADS
+  # =========================================================================
+  /manager/profile:
+    get:
+      tags: [Settings]
+      summary: Lấy thông tin tài khoản người quản lý HTX đang đăng nhập
+      responses:
+        '200':
+          description: Hồ sơ quản lý
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagerProfile'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+    put:
+      tags: [Settings]
+      summary: Cập nhật hồ sơ người quản lý HTX
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManagerProfile'
+      responses:
+        '200':
+          description: Hồ sơ quản lý sau khi cập nhật
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagerProfile'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /manager/password:
+    put:
+      tags: [Settings]
+      summary: Đổi mật khẩu tài khoản quản lý HTX
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '200':
+          description: Đổi mật khẩu thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message:
+                    type: string
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /coop/profile:
+    get:
+      tags: [Settings]
+      summary: Lấy thông tin hồ sơ Hợp tác xã
+      responses:
+        '200':
+          description: Thông tin Hợp tác xã
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoopProfile'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+    put:
+      tags: [Settings]
+      summary: Cập nhật thông tin hồ sơ Hợp tác xã
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CoopProfile'
+      responses:
+        '200':
+          description: Thông tin Hợp tác xã sau khi cập nhật
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoopProfile'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /uploads/media:
+    post:
+      tags: [Settings]
+      summary: Tải lên ảnh đại diện, logo HTX hoặc tài liệu hồ sơ
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, purpose]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                purpose:
+                  type: string
+                  enum: [avatar, coop_logo, land_doc]
+      responses:
+        '201':
+          description: Tệp đã được lưu trữ và trả về URL công khai/signed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaUploadResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  # =========================================================================
+  # 3. DASHBOARD
+  # =========================================================================
+  /dashboard/summary:
+    get:
+      tags: [Dashboard]
+      summary: Tổng hợp KPI, chuỗi biểu đồ 6 tháng, điểm nóng vùng trồng và yêu cầu mới
+      parameters:
+        - name: month
+          in: query
+          schema:
+            $ref: '#/components/schemas/DashboardMonthKey'
+          description: Kỳ báo cáo mặc định 2026-11
+      responses:
+        '200':
+          description: Dữ liệu tổng quan Dashboard
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardSummary'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /dashboard/export:
+    get:
+      tags: [Dashboard]
+      summary: Xuất báo cáo tổng quan HTX theo kỳ (CSV/PDF)
+      parameters:
+        - name: month
+          in: query
+          schema:
+            $ref: '#/components/schemas/DashboardMonthKey'
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [csv, pdf]
+            default: csv
+      responses:
+        '200':
+          description: Tệp báo cáo xuất xuống trình duyệt
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  # =========================================================================
+  # 4. MEMBERS
+  # =========================================================================
+  /members:
+    get:
+      tags: [Members]
+      summary: Danh sách thành viên HTX có lọc, sắp xếp và phân trang
+      parameters:
+        - $ref: '#/components/parameters/SearchQueryParam'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [all, active, suspended]
+            default: all
+        - name: joinYear
+          in: query
+          schema:
+            type: integer
+            example: 2024
+        - name: areaRange
+          in: query
+          schema:
+            type: string
+            enum: [all, lt10, gte10]
+            default: all
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [name, phone, joinDate, plotsCount, areaHa, lastActivity, status]
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: asc
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Danh sách thành viên đã phân trang kèm tổng hợp số lượng
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta, counts]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MemberRecord'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+                  counts:
+                    $ref: '#/components/schemas/MemberCounts'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /members/export:
+    get:
+      tags: [Members]
+      summary: Xuất danh sách thành viên ra CSV
+      parameters:
+        - $ref: '#/components/parameters/SearchQueryParam'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [all, active, suspended]
+      responses:
+        '200':
+          description: Tệp CSV danh sách thành viên
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /members/{memberId}:
+    get:
+      tags: [Members]
+      summary: Xem hồ sơ chi tiết thành viên (bao gồm phạm vi chia sẻ & tóm tắt sức khỏe)
+      parameters:
+        - name: memberId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: ID hoặc mã thành viên (ví dụ TV-0001)
+      responses:
+        '200':
+          description: Chi tiết thành viên
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /members/{memberId}/status:
+    patch:
+      tags: [Members]
+      summary: Chuyển trạng thái hoạt động / tạm ngưng thành viên
+      parameters:
+        - name: memberId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMemberStatusRequest'
+      responses:
+        '200':
+          description: Bản ghi thành viên sau khi cập nhật trạng thái
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /members/{memberId}/zones:
+    get:
+      tags: [Members]
+      summary: Danh sách các lô trồng của một thành viên
+      parameters:
+        - name: memberId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Danh sách lô trồng thuộc thành viên
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MemberZone'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /members/{memberId}/activities:
+    get:
+      tags: [Members]
+      summary: Dòng thời gian hoạt động canh tác của thành viên (có phân trang)
+      parameters:
+        - name: memberId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Danh sách hoạt động đã phân trang
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MemberActivityItem'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  # =========================================================================
+  # 5. MEMBER REQUESTS
+  # =========================================================================
+  /member-requests:
+    get:
+      tags: [Member Requests]
+      summary: Danh sách yêu cầu tham gia HTX theo tab trạng thái và sắp xếp
+      parameters:
+        - $ref: '#/components/parameters/SearchQueryParam'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [all, pending, approved, rejected]
+            default: pending
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [newest, oldest, areaDesc, nameAsc]
+            default: newest
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Danh sách yêu cầu đã phân trang và bộ đếm theo tab
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta, countsByTab]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MemberRequestRecord'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+                  countsByTab:
+                    $ref: '#/components/schemas/MemberRequestTabCounts'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /member-requests/{requestId}:
+    get:
+      tags: [Member Requests]
+      summary: Chi tiết đầy đủ một hồ sơ xin gia nhập HTX
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Chi tiết yêu cầu gia nhập
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberRequestRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /member-requests/{requestId}/approve:
+    post:
+      tags: [Member Requests]
+      summary: Phê duyệt yêu cầu gia nhập HTX
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApproveRequestBody'
+      responses:
+        '200':
+          description: Yêu cầu sau khi phê duyệt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberRequestRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /member-requests/{requestId}/reject:
+    post:
+      tags: [Member Requests]
+      summary: Từ chối yêu cầu gia nhập HTX kèm lý do
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectRequestBody'
+      responses:
+        '200':
+          description: Yêu cầu sau khi từ chối
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberRequestRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /member-requests/{requestId}/note:
+    patch:
+      tags: [Member Requests]
+      summary: Lưu ghi chú thẩm định nội bộ cho hồ sơ xin gia nhập
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRequestNoteBody'
+      responses:
+        '200':
+          description: Yêu cầu đã cập nhật ghi chú
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberRequestRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /member-requests/{requestId}/documents/{docId}/download:
+    get:
+      tags: [Member Requests]
+      summary: Tải xuống tài liệu đất đai đính kèm hồ sơ
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: docId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Tệp tài liệu (PDF/JPG/PNG)
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  # =========================================================================
+  # 6. ZONES & DIARIES
+  # =========================================================================
+  /zones:
+    get:
+      tags: [Zones & Diaries]
+      summary: Danh sách lô trồng phục vụ bản đồ và giám sát liên nông trại
+      parameters:
+        - $ref: '#/components/parameters/SearchQueryParam'
+        - name: variety
+          in: query
+          schema:
+            type: string
+            enum: [all, Robusta, Arabica]
+            default: all
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [all, healthy, warning, diseased, uncultivated]
+            default: all
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Danh sách lô trồng kèm thời điểm đồng bộ
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [lastSyncedLabel, data, meta]
+                properties:
+                  lastSyncedLabel:
+                    type: string
+                    example: "09:42 · 20/10/2026"
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ZonePlotRecord'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /zones/sync:
+    post:
+      tags: [Zones & Diaries]
+      summary: Kích hoạt đồng bộ dữ liệu vùng trồng mới nhất từ nông hộ
+      responses:
+        '200':
+          description: Kết quả đồng bộ vùng trồng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ZonesSyncResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /zones/compare:
+    get:
+      tags: [Zones & Diaries]
+      summary: Dữ liệu đối chiếu chỉ số canh tác theo vùng hoặc theo thành viên
+      parameters:
+        - name: mode
+          in: query
+          schema:
+            type: string
+            enum: [zone, member]
+            default: zone
+      responses:
+        '200':
+          description: Danh sách hồ sơ so sánh
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ZoneComparisonProfile'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /zones/{zoneId}:
+    get:
+      tags: [Zones & Diaries]
+      summary: Chi tiết một lô đất / vùng trồng
+      parameters:
+        - name: zoneId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Thông tin chi tiết lô trồng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ZonePlotRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /zones/{zoneId}/diaries:
+    get:
+      tags: [Zones & Diaries]
+      summary: Thống kê và danh sách nhật ký canh tác của một lô trồng
+      parameters:
+        - name: zoneId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: memberName
+          in: query
+          schema:
+            type: string
+        - name: activityType
+          in: query
+          schema:
+            type: string
+            enum: [all, fertilize, water, spray, harvest, prune]
+            default: all
+        - name: period
+          in: query
+          schema:
+            $ref: '#/components/schemas/StatsPeriodKey'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Danh sách nhật ký đã lọc/phân trang và thống kê theo kỳ
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta, stats]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ZoneDiaryEntry'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+                  stats:
+                    $ref: '#/components/schemas/ZonePeriodStats'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /zones/{zoneId}/diaries/{diaryId}:
+    get:
+      tags: [Zones & Diaries]
+      summary: Chi tiết một bản ghi nhật ký canh tác (kèm audio transcript & specs)
+      parameters:
+        - name: zoneId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: diaryId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Chi tiết bản ghi nhật ký
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ZoneDiaryEntry'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /zones/{zoneId}/diaries/{diaryId}/export:
+    get:
+      tags: [Zones & Diaries]
+      summary: Xuất bản ghi nhật ký canh tác thành tệp văn bản/CSV
+      parameters:
+        - name: zoneId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: diaryId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Tệp nhật ký xuất xuống
+          content:
+            text/plain:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  # =========================================================================
+  # 7. HEALTH CHECKS
+  # =========================================================================
+  /health-checks:
+    get:
+      tags: [Health Checks]
+      summary: Lịch sử kiểm tra sức khỏe cây cà phê bằng AI và đánh giá chuyên gia
+      parameters:
+        - $ref: '#/components/parameters/SearchQueryParam'
+        - name: zone
+          in: query
+          schema:
+            type: string
+        - name: member
+          in: query
+          schema:
+            type: string
+        - name: disease
+          in: query
+          schema:
+            type: string
+            enum: [all, "Gỉ sắt", "Đốm mắt cua", "Thiếu dinh dưỡng", "Nấm hồng", "Khỏe mạnh"]
+            default: all
+        - name: confidence
+          in: query
+          schema:
+            type: string
+            enum: [all, high, medium, low]
+            default: all
+        - name: dateRange
+          in: query
+          schema:
+            type: string
+            enum: [all, last7, "2026-11", "2026-10"]
+            default: all
+        - name: expertOnly
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Danh sách lượt kiểm tra sức khỏe đã phân trang
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/HealthCheckRecord'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /health-checks/analytics:
+    get:
+      tags: [Health Checks]
+      summary: Thống kê xu hướng bệnh hại qua các tháng và phân bổ theo loại bệnh
+      responses:
+        '200':
+          description: Dữ liệu biểu đồ phân tích sức khỏe cây trồng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthChecksAnalyticsResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /health-checks/export:
+    get:
+      tags: [Health Checks]
+      summary: Xuất báo cáo lịch sử kiểm tra sức khỏe ra CSV
+      parameters:
+        - $ref: '#/components/parameters/SearchQueryParam'
+        - name: disease
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Tệp CSV lịch sử kiểm tra sức khỏe
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /health-checks/{checkId}:
+    get:
+      tags: [Health Checks]
+      summary: Chi tiết một lượt kiểm tra sức khỏe (ảnh ROI lá, AI diagnosis & phác đồ)
+      parameters:
+        - name: checkId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Chi tiết lượt kiểm tra sức khỏe
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthCheckRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /health-checks/{checkId}/review:
+    patch:
+      tags: [Health Checks]
+      summary: Chuyên gia cập nhật trạng thái khuyến nghị và phản hồi gửi nông dân
+      parameters:
+        - name: checkId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HealthCheckReviewBody'
+      responses:
+        '200':
+          description: Bản ghi kiểm tra sức khỏe đã cập nhật
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthCheckRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /health-checks/{checkId}/notes:
+    patch:
+      tags: [Health Checks]
+      summary: Lưu ghi chú thực địa và phản hồi nháp của chuyên gia
+      parameters:
+        - name: checkId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HealthCheckNoteBody'
+      responses:
+        '200':
+          description: Bản ghi kiểm tra sức khỏe sau khi lưu ghi chú
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthCheckRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  # =========================================================================
+  # 8. DISEASE ALERTS
+  # =========================================================================
+  /alerts:
+    get:
+      tags: [Disease Alerts]
+      summary: Danh sách cảnh báo dịch bệnh vùng theo bộ lọc và phân trang
+      parameters:
+        - $ref: '#/components/parameters/SearchQueryParam'
+        - name: zone
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [all, active, expired]
+            default: all
+        - name: disease
+          in: query
+          schema:
+            type: string
+        - name: severity
+          in: query
+          schema:
+            type: string
+            enum: [all, high, medium, low]
+            default: all
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Danh sách cảnh báo đã phân trang kèm số lượng theo trạng thái
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [lastSyncedLabel, data, meta, counts]
+                properties:
+                  lastSyncedLabel:
+                    type: string
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DiseaseAlertRecord'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+                  counts:
+                    type: object
+                    required: [all, active, expired]
+                    properties:
+                      all:
+                        type: integer
+                      active:
+                        type: integer
+                      expired:
+                        type: integer
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /alerts/sync:
+    post:
+      tags: [Disease Alerts]
+      summary: Đồng bộ dữ liệu cảnh báo dịch bệnh vùng mới nhất
+      responses:
+        '200':
+          description: Kết quả đồng bộ cảnh báo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertsSyncResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /alerts/{alertId}:
+    get:
+      tags: [Disease Alerts]
+      summary: Chi tiết một cảnh báo dịch bệnh vùng
+      parameters:
+        - name: alertId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Chi tiết cảnh báo dịch bệnh
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiseaseAlertRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /alerts/{alertId}/status:
+    patch:
+      tags: [Disease Alerts]
+      summary: Đóng cảnh báo (expired) hoặc kích hoạt lại cảnh báo (active)
+      parameters:
+        - name: alertId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAlertStatusBody'
+      responses:
+        '200':
+          description: Cảnh báo sau khi đổi trạng thái
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiseaseAlertRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /alerts/{alertId}/notes:
+    post:
+      tags: [Disease Alerts]
+      summary: Thêm ghi chú xử lý vào dòng nhật ký cảnh báo
+      parameters:
+        - name: alertId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              properties:
+                note:
+                  type: string
+      responses:
+        '200':
+          description: Cảnh báo sau khi thêm ghi chú
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiseaseAlertRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /alerts/{alertId}/broadcast:
+    post:
+      tags: [Disease Alerts]
+      summary: Phát thông báo cảnh báo dịch bệnh tới các hộ nông dân bị ảnh hưởng
+      parameters:
+        - name: alertId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BroadcastAlertBody'
+      responses:
+        '201':
+          description: Lịch sử lượt phát thông báo đã tạo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FarmerBroadcastRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /alerts/{alertId}/farmers/{farmerId}/follow-up:
+    patch:
+      tags: [Disease Alerts]
+      summary: Cập nhật trạng thái theo dõi hộ nông dân trong vùng nguy cơ
+      parameters:
+        - name: alertId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: farmerId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateFarmerFollowUpBody'
+      responses:
+        '200':
+          description: Bản ghi hộ nông dân sau khi cập nhật
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertAffectedFarmer'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /alerts/{alertId}/export:
+    get:
+      tags: [Disease Alerts]
+      summary: Xuất báo cáo chi tiết cảnh báo dịch bệnh
+      parameters:
+        - name: alertId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Tệp báo cáo cảnh báo
+          content:
+            text/plain:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  # =========================================================================
+  # 9. KNOWLEDGE LIBRARY
+  # =========================================================================
+  /knowledge/categories:
+    get:
+      tags: [Knowledge Library]
+      summary: Cây danh mục kiến thức canh tác và chủ đề phụ
+      responses:
+        '200':
+          description: Danh sách danh mục dạng cây
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CategoryTreeNode'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /knowledge/articles:
+    get:
+      tags: [Knowledge Library]
+      summary: Danh sách tài liệu / video cẩm nang có lọc và phân trang
+      parameters:
+        - $ref: '#/components/parameters/SearchQueryParam'
+        - name: categoryId
+          in: query
+          schema:
+            type: string
+        - name: subTopicId
+          in: query
+          schema:
+            type: string
+        - name: quickTopic
+          in: query
+          schema:
+            $ref: '#/components/schemas/KnowledgeQuickTopic'
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [all, article, video]
+            default: all
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Danh sách tài liệu kiến thức đã phân trang
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/KnowledgeArticle'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /knowledge/articles/{articleId}:
+    get:
+      tags: [Knowledge Library]
+      summary: Chi tiết cẩm nang 2 bước, checklist và thông số an toàn thuốc BVTV
+      parameters:
+        - name: articleId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Chi tiết tài liệu hướng dẫn
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeArticle'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /knowledge/articles/{articleId}/bookmark:
+    post:
+      tags: [Knowledge Library]
+      summary: Đánh dấu hoặc bỏ đánh dấu lưu tài liệu cho quản lý
+      parameters:
+        - name: articleId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Trạng thái bookmark hiện tại
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [articleId, bookmarked]
+                properties:
+                  articleId:
+                    type: string
+                  bookmarked:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /knowledge/articles/{articleId}/progress:
+    patch:
+      tags: [Knowledge Library]
+      summary: Cập nhật trạng thái hoàn tất bước 1/2 hoặc tick mục checklist thực địa
+      parameters:
+        - name: articleId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KnowledgeProgressPatchBody'
+      responses:
+        '200':
+          description: Tiến độ checklist & bước đã hoàn thành
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [completedSteps, checkedItems]
+                properties:
+                  completedSteps:
+                    type: array
+                    items:
+                      type: integer
+                      enum: [1, 2]
+                  checkedItems:
+                    type: object
+                    additionalProperties:
+                      type: boolean
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /knowledge/articles/{articleId}/share:
+    post:
+      tags: [Knowledge Library]
+      summary: Chia sẻ tài liệu tới nhóm nông dân hoặc tổ sản xuất
+      parameters:
+        - name: articleId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KnowledgeShareBody'
+      responses:
+        '200':
+          description: Bộ đếm lượt chia sẻ đã cập nhật
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sharedCount, lastSharedAt]
+                properties:
+                  sharedCount:
+                    type: integer
+                  lastSharedAt:
+                    type: string
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  # =========================================================================
+  # 10. AI & FEDERATED LEARNING
+  # =========================================================================
+  /ai/state:
+    get:
+      tags: [AI & Federated Learning]
+      summary: Lấy toàn bộ trạng thái không gian AI & Federated Learning của HTX
+      responses:
+        '200':
+          description: Trạng thái tổng hợp FL (rounds, models, nodes, settings)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiModelsStoreState'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /ai/federation/pause-toggle:
+    post:
+      tags: [AI & Federated Learning]
+      summary: Tạm dừng hoặc tiếp tục tiến trình huấn luyện liên kết toàn HTX
+      responses:
+        '200':
+          description: Trạng thái pause hiện tại
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [federationPaused]
+                properties:
+                  federationPaused:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /ai/settings:
+    get:
+      tags: [AI & Federated Learning]
+      summary: Lấy cấu hình chiến lược FL và Differential Privacy hiện tại
+      responses:
+        '200':
+          description: Cấu hình FL & bảo mật dữ liệu nông trại
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlPrivacySettings'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+    put:
+      tags: [AI & Federated Learning]
+      summary: Cập nhật cấu hình FL (keepRawImagesOnFarm luôn được cưỡng chế true ở server)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FlPrivacySettings'
+      responses:
+        '200':
+          description: Cấu hình FL đã lưu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlPrivacySettings'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /ai/rounds:
+    get:
+      tags: [AI & Federated Learning]
+      summary: Danh sách các đợt huấn luyện Federated Learning
+      parameters:
+        - $ref: '#/components/parameters/SearchQueryParam'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [all, ready_to_submit, training, submitted, completed, paused]
+            default: all
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Danh sách đợt huấn luyện đã phân trang
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TrainingRoundRecord'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+    post:
+      tags: [AI & Federated Learning]
+      summary: Khởi tạo một đợt huấn luyện Federated Learning mới cho HTX
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTrainingRoundBody'
+      responses:
+        '201':
+          description: Đợt huấn luyện vừa được khởi tạo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrainingRoundRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /ai/rounds/{roundId}:
+    get:
+      tags: [AI & Federated Learning]
+      summary: Chi tiết một đợt huấn luyện FL (epoch metrics, đóng góp từng nút & audit log)
+      parameters:
+        - name: roundId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Chi tiết đợt huấn luyện
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrainingRoundRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /ai/rounds/{roundId}/submit-update:
+    post:
+      tags: [AI & Federated Learning]
+      summary: Xác nhận gửi trọng số AI đã mã hóa (gradient update) của đợt huấn luyện
+      parameters:
+        - name: roundId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitRoundUpdateBody'
+      responses:
+        '200':
+          description: Đợt huấn luyện sau khi đã gửi trọng số mã hóa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrainingRoundRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /ai/rounds/{roundId}/export:
+    get:
+      tags: [AI & Federated Learning]
+      summary: Xuất nhật ký tổng hợp kết quả đợt huấn luyện
+      parameters:
+        - name: roundId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Tệp báo cáo nhật ký đợt huấn luyện
+          content:
+            text/plain:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /ai/models:
+    get:
+      tags: [AI & Federated Learning]
+      summary: Kho phiên bản mô hình AI nhận diện bệnh cà phê
+      parameters:
+        - $ref: '#/components/parameters/SearchQueryParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Danh sách phiên bản mô hình đã phân trang
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ModelVersionRecord'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /ai/models/{versionId}:
+    get:
+      tags: [AI & Federated Learning]
+      summary: Model Card & bảng đánh giá chi tiết từng lớp bệnh của phiên bản mô hình
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Chi tiết phiên bản mô hình
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelVersionRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /ai/models/{versionId}/deploy:
+    post:
+      tags: [AI & Federated Learning]
+      summary: Triển khai phiên bản mô hình ứng viên làm mô hình hoạt động toàn HTX
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Phiên bản mô hình đã được kích hoạt deployed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelVersionRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /ai/models/{versionId}/rollback:
+    post:
+      tags: [AI & Federated Learning]
+      summary: Khôi phục về một phiên bản mô hình trước đó kèm lý do audit
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RollbackModelBody'
+      responses:
+        '200':
+          description: Phiên bản mô hình đã được khôi phục về deployed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelVersionRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /ai/nodes:
+    get:
+      tags: [AI & Federated Learning]
+      summary: Danh sách nút nông trại biên tham gia Federated Learning
+      parameters:
+        - $ref: '#/components/parameters/SearchQueryParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Danh sách nút nông trại đã phân trang
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FarmNodeRecord'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /ai/nodes/{memberId}/eligibility:
+    patch:
+      tags: [AI & Federated Learning]
+      summary: Bật hoặc tạm loại một nút nông trại khỏi các vòng huấn luyện FL tiếp theo
+      parameters:
+        - name: memberId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [eligible]
+              properties:
+                eligible:
+                  type: boolean
+      responses:
+        '200':
+          description: Trạng thái nút nông trại sau khi cập nhật
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FarmNodeRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+      description: Số trang (bắt đầu từ 1)
+    PageSizeParam:
+      name: pageSize
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 10
+      description: Số bản ghi mỗi trang
+    SearchQueryParam:
+      name: q
+      in: query
+      schema:
+        type: string
+      description: Từ khóa tìm kiếm tự do
+
+  responses:
+    UnauthorizedError:
+      description: Thiếu token xác thực hoặc token hết hạn
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ForbiddenError:
+      description: Không có quyền truy cập tài nguyên HTX này
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFoundError:
+      description: Không tìm thấy bản ghi yêu cầu
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ValidationError:
+      description: Dữ liệu đầu vào không hợp lệ
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    # --- Common ---
+    ErrorResponse:
+      type: object
+      required: [code, message, timestamp]
+      properties:
+        code:
+          type: string
+          example: VALIDATION_ERROR
+        message:
+          type: string
+          example: Dữ liệu đầu vào không hợp lệ.
+        details:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+        timestamp:
+          type: string
+          format: date-time
+
+    PaginationMeta:
+      type: object
+      required: [page, pageSize, totalItems, totalPages]
+      properties:
+        page:
+          type: integer
+          example: 1
+        pageSize:
+          type: integer
+          example: 10
+        totalItems:
+          type: integer
+          example: 32
+        totalPages:
+          type: integer
+          example: 4
+
+    # --- Auth & Settings ---
+    ManagerProfile:
+      type: object
+      required: [fullName, email, phone]
+      properties:
+        fullName:
+          type: string
+          example: Nguyễn Văn Hùng
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+          example: "0912 345 678"
+        avatarUrl:
+          type: string
+          nullable: true
+
+    CoopProfile:
+      type: object
+      required:
+        - name
+        - taxCode
+        - phone
+        - email
+        - specialty
+        - membershipCriteria
+        - address
+        - latitude
+        - longitude
+        - updatedAt
+      properties:
+        name:
+          type: string
+        taxCode:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+          format: email
+        specialty:
+          type: string
+        membershipCriteria:
+          type: string
+        address:
+          type: string
+        latitude:
+          type: string
+        longitude:
+          type: string
+        updatedAt:
+          type: string
+        logoUrl:
+          type: string
+          nullable: true
+
+    LoginRequest:
+      type: object
+      required: [identifier, password]
+      properties:
+        identifier:
+          type: string
+          description: Email hoặc tên đăng nhập
+        password:
+          type: string
+          minLength: 6
+        rememberMe:
+          type: boolean
+          default: false
+
+    GoogleLoginRequest:
+      type: object
+      required: [idToken]
+      properties:
+        idToken:
+          type: string
+
+    RefreshTokenRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+
+    AuthTokensResponse:
+      type: object
+      required: [accessToken, refreshToken, expiresIn, manager, coop]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresIn:
+          type: integer
+          example: 3600
+        manager:
+          $ref: '#/components/schemas/ManagerProfile'
+        coop:
+          $ref: '#/components/schemas/CoopProfile'
+
+    RegisterLookupResponse:
+      type: object
+      required: [applicationCode, coopName, taxCode, status, submittedAt]
+      properties:
+        applicationCode:
+          type: string
+          example: REG-HTX-2026-019
+        coopName:
+          type: string
+        taxCode:
+          type: string
+        status:
+          type: string
+          enum: [pending, approved, rejected]
+        submittedAt:
+          type: string
+        note:
+          type: string
+          nullable: true
+
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+
+    ResetPasswordRequest:
+      type: object
+      required: [token, newPassword]
+      properties:
+        token:
+          type: string
+        newPassword:
+          type: string
+          minLength: 8
+
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword, confirmPassword]
+      properties:
+        currentPassword:
+          type: string
+        newPassword:
+          type: string
+          minLength: 8
+        confirmPassword:
+          type: string
+          minLength: 8
+
+    MediaUploadResponse:
+      type: object
+      required: [url, fileName, fileSize, mimeType]
+      properties:
+        url:
+          type: string
+          format: uri
+        fileName:
+          type: string
+        fileSize:
+          type: integer
+        mimeType:
+          type: string
+
+    # --- Dashboard ---
+    DashboardMonthKey:
+      type: string
+      enum: ["2026-11", "2026-10", "2026-09"]
+
+    MonthlyHealthPoint:
+      type: object
+      required: [month, healthy, watch, diseased]
+      properties:
+        month:
+          type: string
+        healthy:
+          type: number
+        watch:
+          type: number
+        diseased:
+          type: number
+
+    DashboardRequestStat:
+      type: object
+      required: [key, label, count, barColor, pillBg, pillInk]
+      properties:
+        key:
+          type: string
+          enum: [pending, approved, rejected]
+        label:
+          type: string
+        count:
+          type: integer
+        barColor:
+          type: string
+        pillBg:
+          type: string
+        pillInk:
+          type: string
+
+    DashboardSummary:
+      type: object
+      required:
+        - monthKey
+        - monthLabel
+        - activeMembersCount
+        - suspendedMembersCount
+        - totalMembersCount
+        - activeMembersDeltaLabel
+        - totalZonesCount
+        - totalAreaHa
+        - monthlyChecksCount
+        - checksCompletionPercent
+        - activeAlertsCount
+        - healthyRatioPercent
+        - series6m
+        - mapHighlights
+        - requestStats
+        - totalRequests
+        - priorityAlerts
+      properties:
+        monthKey:
+          $ref: '#/components/schemas/DashboardMonthKey'
+        monthLabel:
+          type: string
+        activeMembersCount:
+          type: integer
+        suspendedMembersCount:
+          type: integer
+        totalMembersCount:
+          type: integer
+        activeMembersDeltaLabel:
+          type: string
+        totalZonesCount:
+          type: integer
+        totalAreaHa:
+          type: number
+        monthlyChecksCount:
+          type: integer
+        checksCompletionPercent:
+          type: number
+        activeAlertsCount:
+          type: integer
+        healthyRatioPercent:
+          type: number
+        series6m:
+          type: array
+          items:
+            $ref: '#/components/schemas/MonthlyHealthPoint'
+        mapHighlights:
+          type: array
+          items:
+            $ref: '#/components/schemas/ZonePlotRecord'
+        requestStats:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardRequestStat'
+        totalRequests:
+          type: integer
+        priorityAlerts:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiseaseAlertRecord'
+
+    # --- Members ---
+    MemberStatus:
+      type: string
+      enum: [active, suspended]
+
+    MemberZone:
+      type: object
+      required: [id, name, code, variety, areaHa, stage, healthStatus, healthLabel, updatedNote]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        code:
+          type: string
+        variety:
+          type: string
+        areaHa:
+          type: number
+        stage:
+          type: string
+        healthStatus:
+          type: string
+          enum: [healthy, suspected]
+        healthLabel:
+          type: string
+        updatedNote:
+          type: string
+
+    MemberActivityItem:
+      type: object
+      required: [id, title, subtitle, timestamp, tone, icon]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        subtitle:
+          type: string
+        timestamp:
+          type: string
+        tone:
+          type: string
+          enum: [ok, warn]
+        icon:
+          type: string
+        privateNote:
+          type: string
+          nullable: true
+
+    MemberSharingScopeItem:
+      type: object
+      required: [key, title, desc, shared]
+      properties:
+        key:
+          type: string
+        title:
+          type: string
+        desc:
+          type: string
+        shared:
+          type: boolean
+
+    MemberFieldCheckAlert:
+      type: object
+      required: [zoneCode, zoneName, issueLabel, recordedDate, noteLine1, noteLine2]
+      properties:
+        zoneCode:
+          type: string
+        zoneName:
+          type: string
+        issueLabel:
+          type: string
+        recordedDate:
+          type: string
+        noteLine1:
+          type: string
+        noteLine2:
+          type: string
+        relatedCheckId:
+          type: string
+          nullable: true
+        relatedAlertId:
+          type: string
+          nullable: true
+
+    MemberHealthSummary:
+      type: object
+      required: [periodLabel, aiScanCount, suspectedCount]
+      properties:
+        periodLabel:
+          type: string
+        aiScanCount:
+          type: integer
+        suspectedCount:
+          type: integer
+        fieldCheckAlert:
+          $ref: '#/components/schemas/MemberFieldCheckAlert'
+
+    MemberRecord:
+      type: object
+      required:
+        - id
+        - code
+        - name
+        - avatar
+        - phone
+        - joinDate
+        - joinYear
+        - plotsCount
+        - areaHa
+        - lastActivity
+        - status
+        - hasDiseaseAlert
+        - address
+        - householdSize
+      properties:
+        id:
+          type: string
+        code:
+          type: string
+        name:
+          type: string
+        roleLabel:
+          type: string
+          nullable: true
+        avatar:
+          type: string
+        phone:
+          type: string
+        joinDate:
+          type: string
+        joinYear:
+          type: integer
+        plotsCount:
+          type: integer
+        areaHa:
+          type: number
+        lastActivity:
+          type: string
+        status:
+          $ref: '#/components/schemas/MemberStatus'
+        hasDiseaseAlert:
+          type: boolean
+        address:
+          type: string
+        householdSize:
+          type: integer
+        suspendReason:
+          type: string
+          nullable: true
+        privateFields:
+          type: array
+          items:
+            type: string
+        sharingScope:
+          type: array
+          items:
+            $ref: '#/components/schemas/MemberSharingScopeItem'
+        healthSummary:
+          $ref: '#/components/schemas/MemberHealthSummary'
+        activities:
+          type: array
+          items:
+            $ref: '#/components/schemas/MemberActivityItem'
+
+    MemberCounts:
+      type: object
+      required: [total, active, suspended]
+      properties:
+        total:
+          type: integer
+        active:
+          type: integer
+        suspended:
+          type: integer
+
+    UpdateMemberStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/MemberStatus'
+        reason:
+          type: string
+          nullable: true
+
+    # --- Member Requests ---
+    MemberRequestStatus:
+      type: string
+      enum: [pending, approved, rejected]
+
+    MemberRequestDocument:
+      type: object
+      required:
+        - id
+        - fileName
+        - fileType
+        - fileSize
+        - previewImage
+        - description
+        - certificateNumber
+        - issuedDate
+        - landParcelCode
+      properties:
+        id:
+          type: string
+        fileName:
+          type: string
+        fileType:
+          type: string
+          enum: [PDF, JPG, PNG]
+        fileSize:
+          type: string
+        previewImage:
+          type: string
+        description:
+          type: string
+        certificateNumber:
+          type: string
+        issuedDate:
+          type: string
+        landParcelCode:
+          type: string
+
+    MemberRequestRecord:
+      type: object
+      required:
+        - id
+        - farmerName
+        - roleLabel
+        - avatar
+        - phone
+        - age
+        - householdSize
+        - district
+        - province
+        - address
+        - areaHa
+        - coffeeVarieties
+        - farmingExperienceYears
+        - submittedDate
+        - submittedAtIso
+        - status
+        - documents
+      properties:
+        id:
+          type: string
+        farmerName:
+          type: string
+        roleLabel:
+          type: string
+        avatar:
+          type: string
+        phone:
+          type: string
+        age:
+          type: integer
+        householdSize:
+          type: integer
+        district:
+          type: string
+        province:
+          type: string
+        address:
+          type: string
+        areaHa:
+          type: number
+        coffeeVarieties:
+          type: array
+          items:
+            type: string
+        farmingExperienceYears:
+          type: integer
+        submittedDate:
+          type: string
+        submittedAtIso:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/MemberRequestStatus'
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/MemberRequestDocument'
+        reviewerNote:
+          type: string
+          nullable: true
+        rejectionReason:
+          type: string
+          nullable: true
+        reviewedBy:
+          type: string
+          nullable: true
+        reviewedAt:
+          type: string
+          nullable: true
+
+    MemberRequestTabCounts:
+      type: object
+      required: [all, pending, approved, rejected]
+      properties:
+        all:
+          type: integer
+        pending:
+          type: integer
+        approved:
+          type: integer
+        rejected:
+          type: integer
+
+    ApproveRequestBody:
+      type: object
+      properties:
+        note:
+          type: string
+
+    RejectRequestBody:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+        note:
+          type: string
+
+    UpdateRequestNoteBody:
+      type: object
+      required: [note]
+      properties:
+        note:
+          type: string
+
+    # --- Zones & Diaries ---
+    ZoneHealthStatus:
+      type: string
+      enum: [healthy, warning, diseased, uncultivated]
+
+    CoffeeVariety:
+      type: string
+      enum: [Robusta, Arabica]
+
+    DiaryActivityType:
+      type: string
+      enum: [fertilize, water, spray, harvest, prune]
+
+    DiaryRecordMethod:
+      type: string
+      enum: [voice, manual]
+
+    StatsPeriodKey:
+      type: string
+      enum: ["oct-2026", "sep-2026", "season-2026"]
+
+    ZoneMapPlacement:
+      type: object
+      required:
+        - leftPct
+        - topPct
+        - widthPct
+        - heightPct
+        - labelLeftPct
+        - labelTopPct
+        - popoverLeftPct
+        - popoverTopPct
+      properties:
+        leftPct:
+          type: number
+        topPct:
+          type: number
+        widthPct:
+          type: number
+        heightPct:
+          type: number
+        labelLeftPct:
+          type: number
+        labelTopPct:
+          type: number
+        popoverLeftPct:
+          type: number
+        popoverTopPct:
+          type: number
+        svgAsset:
+          type: string
+          nullable: true
+        selectedSvgAsset:
+          type: string
+          nullable: true
+        fallbackPolygon:
+          type: string
+          nullable: true
+
+    ZonePeriodStats:
+      type: object
+      required: [totalLogs, breakdown, harvestTons, avgCareIntervalDays, voicePercent, voiceCount]
+      properties:
+        totalLogs:
+          type: integer
+        breakdown:
+          type: object
+          required: [fertilize, water, prune, spray]
+          properties:
+            fertilize:
+              type: integer
+            water:
+              type: integer
+            prune:
+              type: integer
+            spray:
+              type: integer
+        harvestTons:
+          type: number
+        avgCareIntervalDays:
+          type: number
+        voicePercent:
+          type: number
+        voiceCount:
+          type: integer
+
+    ZoneComparisonProfile:
+      type: object
+      required: [id, label, groupLabel, ownerLabel, fertilizeFreq, waterFreq, yieldPerHa]
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        groupLabel:
+          type: string
+        ownerLabel:
+          type: string
+        fertilizeFreq:
+          type: number
+        waterFreq:
+          type: number
+        yieldPerHa:
+          type: number
+
+    DiarySpecRow:
+      type: object
+      required: [label, value]
+      properties:
+        label:
+          type: string
+        value:
+          type: string
+
+    DiaryHistoryEvent:
+      type: object
+      required: [time, label, tone]
+      properties:
+        time:
+          type: string
+        label:
+          type: string
+        tone:
+          type: string
+          enum: [emerald, slate]
+
+    ZoneDiaryEntry:
+      type: object
+      required:
+        - id
+        - code
+        - zoneId
+        - periodKey
+        - dateTimeLabel
+        - dateLabel
+        - timeLabel
+        - updatedAtLabel
+        - memberCode
+        - memberName
+        - activityType
+        - activityLabel
+        - recordMethod
+        - isShared
+        - summaryText
+        - appliedAreaHa
+        - appliedScopeLabel
+        - confirmationText
+        - transcriptLines
+        - specs
+        - history
+      properties:
+        id:
+          type: string
+        code:
+          type: string
+        zoneId:
+          type: string
+        periodKey:
+          $ref: '#/components/schemas/StatsPeriodKey'
+        dateTimeLabel:
+          type: string
+        dateLabel:
+          type: string
+        timeLabel:
+          type: string
+        updatedAtLabel:
+          type: string
+        memberId:
+          type: string
+          nullable: true
+        memberCode:
+          type: string
+        memberName:
+          type: string
+        activityType:
+          $ref: '#/components/schemas/DiaryActivityType'
+        activityLabel:
+          type: string
+        recordMethod:
+          $ref: '#/components/schemas/DiaryRecordMethod'
+        isShared:
+          type: boolean
+        summaryText:
+          type: string
+        appliedAreaHa:
+          type: number
+        appliedScopeLabel:
+          type: string
+        confirmationText:
+          type: string
+        transcriptLines:
+          type: array
+          items:
+            type: string
+        audioDurationSec:
+          type: integer
+          nullable: true
+        specs:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiarySpecRow'
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiaryHistoryEvent'
+
+    ZonePlotRecord:
+      type: object
+      required:
+        - id
+        - code
+        - shortBadge
+        - shortLabel
+        - areaLabel
+        - fullName
+        - ownerName
+        - variety
+        - areaHa
+        - stage
+        - status
+        - statusLabel
+        - location
+        - seasonLabel
+        - isPrimaryMapPlot
+        - mapPlacement
+        - statsByPeriod
+        - comparisonMetrics
+        - diaries
+      properties:
+        id:
+          type: string
+        code:
+          type: string
+        shortBadge:
+          type: string
+        shortLabel:
+          type: string
+        areaLabel:
+          type: string
+        fullName:
+          type: string
+        ownerName:
+          type: string
+        memberId:
+          type: string
+          nullable: true
+        memberCode:
+          type: string
+          nullable: true
+        variety:
+          $ref: '#/components/schemas/CoffeeVariety'
+        areaHa:
+          type: number
+        stage:
+          type: string
+        status:
+          $ref: '#/components/schemas/ZoneHealthStatus'
+        statusLabel:
+          type: string
+        location:
+          type: string
+        seasonLabel:
+          type: string
+        isPrimaryMapPlot:
+          type: boolean
+        mapPlacement:
+          $ref: '#/components/schemas/ZoneMapPlacement'
+        statsByPeriod:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/ZonePeriodStats'
+        comparisonMetrics:
+          type: object
+          required: [fertilizeFreq, waterFreq, yieldPerHa]
+          properties:
+            fertilizeFreq:
+              type: number
+            waterFreq:
+              type: number
+            yieldPerHa:
+              type: number
+        diaries:
+          type: array
+          items:
+            $ref: '#/components/schemas/ZoneDiaryEntry'
+
+    ZonesSyncResponse:
+      type: object
+      required: [lastSyncedLabel, syncedCount]
+      properties:
+        lastSyncedLabel:
+          type: string
+        syncedCount:
+          type: integer
+
+    # --- Health Checks ---
+    ExpertReviewStatus:
+      type: string
+      enum: [recommended, not_needed, pending]
+
+    DiseaseCategory:
+      type: string
+      enum: ["Gỉ sắt", "Đốm mắt cua", "Thiếu dinh dưỡng", "Nấm hồng", "Khỏe mạnh"]
+
+    SeverityLevel:
+      type: string
+      enum: [low, medium, high]
+
+    TreatmentStep:
+      type: object
+      required: [step, title, description]
+      properties:
+        step:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+
+    RoiBox:
+      type: object
+      required: [topPct, leftPct, widthPct, heightPct]
+      properties:
+        topPct:
+          type: number
+        leftPct:
+          type: number
+        widthPct:
+          type: number
+        heightPct:
+          type: number
+
+    HealthCheckRecord:
+      type: object
+      required:
+        - id
+        - code
+        - memberId
+        - memberName
+        - memberAvatar
+        - zoneId
+        - zoneLabel
+        - shortLocation
+        - location
+        - areaHa
+        - variety
+        - checkDate
+        - checkTime
+        - isoDate
+        - scanImage
+        - aiDiagnosis
+        - confidence
+        - aiSummary
+        - severity
+        - expertStatus
+        - expertFeedback
+        - fieldNotes
+        - treatmentSteps
+      properties:
+        id:
+          type: string
+        code:
+          type: string
+        memberId:
+          type: string
+        memberName:
+          type: string
+        memberAvatar:
+          type: string
+        zoneId:
+          type: string
+        zoneLabel:
+          type: string
+        shortLocation:
+          type: string
+        location:
+          type: string
+        areaHa:
+          type: number
+        variety:
+          $ref: '#/components/schemas/CoffeeVariety'
+        checkDate:
+          type: string
+        checkTime:
+          type: string
+        isoDate:
+          type: string
+          format: date
+        scanImage:
+          type: string
+        roi:
+          $ref: '#/components/schemas/RoiBox'
+        aiDiagnosis:
+          $ref: '#/components/schemas/DiseaseCategory'
+        confidence:
+          type: number
+        aiSummary:
+          type: string
+        severity:
+          $ref: '#/components/schemas/SeverityLevel'
+        expertStatus:
+          $ref: '#/components/schemas/ExpertReviewStatus'
+        expertReviewedAt:
+          type: string
+          nullable: true
+        sentToMemberAt:
+          type: string
+          nullable: true
+        expertFeedback:
+          type: string
+        fieldNotes:
+          type: string
+        treatmentSteps:
+          type: array
+          items:
+            $ref: '#/components/schemas/TreatmentStep'
+        relatedAlertId:
+          type: string
+          nullable: true
+        relatedGuideId:
+          type: string
+          nullable: true
+        relatedGuideTitle:
+          type: string
+          nullable: true
+
+    DiseaseTrendPoint:
+      type: object
+      required: [month, rust, brownEye, pinkMold]
+      properties:
+        month:
+          type: string
+        rust:
+          type: number
+        brownEye:
+          type: number
+        pinkMold:
+          type: number
+
+    HealthChecksAnalyticsResponse:
+      type: object
+      required: [trends, distribution]
+      properties:
+        trends:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiseaseTrendPoint'
+        distribution:
+          type: object
+          additionalProperties:
+            type: integer
+
+    HealthCheckReviewBody:
+      type: object
+      required: [expertStatus]
+      properties:
+        expertStatus:
+          $ref: '#/components/schemas/ExpertReviewStatus'
+        expertFeedback:
+          type: string
+
+    HealthCheckNoteBody:
+      type: object
+      required: [fieldNotes]
+      properties:
+        fieldNotes:
+          type: string
+        expertFeedback:
+          type: string
+
+    # --- Disease Alerts ---
+    AlertSeverity:
+      type: string
+      enum: [high, medium, low]
+
+    AlertStatus:
+      type: string
+      enum: [active, expired]
+
+    AlertSourceType:
+      type: string
+      enum: [ai, farmer]
+
+    FarmerFollowUpStatus:
+      type: string
+      enum: [needs_check, monitoring, resolved]
+
+    BroadcastChannel:
+      type: string
+      enum: [app, sms, zalo]
+
+    AlertAffectedFarmer:
+      type: object
+      required: [id, name, hamlet, areaHa, distanceKm, followUpStatus, phone]
+      properties:
+        id:
+          type: string
+        memberId:
+          type: string
+          nullable: true
+        name:
+          type: string
+        hamlet:
+          type: string
+        areaHa:
+          type: number
+        distanceKm:
+          type: number
+        followUpStatus:
+          $ref: '#/components/schemas/FarmerFollowUpStatus'
+        phone:
+          type: string
+
+    AlertRecommendationStep:
+      type: object
+      required: [step, title, description]
+      properties:
+        step:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+
+    AlertTimelineEntry:
+      type: object
+      required: [id, timestamp, actor, action, tone]
+      properties:
+        id:
+          type: string
+        timestamp:
+          type: string
+        actor:
+          type: string
+        action:
+          type: string
+        note:
+          type: string
+          nullable: true
+        tone:
+          type: string
+          enum: [alert, action, broadcast, resolved]
+
+    FarmerBroadcastRecord:
+      type: object
+      required: [id, sentAt, channel, recipientCount, targetLabel, message, deliveryRate]
+      properties:
+        id:
+          type: string
+        sentAt:
+          type: string
+        channel:
+          $ref: '#/components/schemas/BroadcastChannel'
+        recipientCount:
+          type: integer
+        targetLabel:
+          type: string
+        message:
+          type: string
+        deliveryRate:
+          type: string
+
+    AlertMapPosition:
+      type: object
+      required: [xPct, yPct, circleVariant]
+      properties:
+        xPct:
+          type: number
+        yPct:
+          type: number
+        circleVariant:
+          type: string
+          enum: [lg, md]
+
+    DiseaseAlertRecord:
+      type: object
+      required:
+        - id
+        - code
+        - diseaseName
+        - title
+        - severity
+        - status
+        - regionName
+        - affectedHouseholds
+        - radiusKm
+        - areaHa
+        - source
+        - sourceType
+        - issuedDate
+        - validRange
+        - summary
+        - zoneId
+        - zoneLabel
+        - guideId
+        - guideTitle
+        - mapPosition
+        - recommendations
+        - affectedFarmers
+        - timeline
+        - notifications
+      properties:
+        id:
+          type: string
+        code:
+          type: string
+        diseaseName:
+          type: string
+        title:
+          type: string
+        severity:
+          $ref: '#/components/schemas/AlertSeverity'
+        status:
+          $ref: '#/components/schemas/AlertStatus'
+        regionName:
+          type: string
+        affectedHouseholds:
+          type: integer
+        radiusKm:
+          type: number
+        areaHa:
+          type: number
+        source:
+          type: string
+        sourceType:
+          $ref: '#/components/schemas/AlertSourceType'
+        issuedDate:
+          type: string
+        validRange:
+          type: string
+        summary:
+          type: string
+        zoneId:
+          type: string
+        zoneLabel:
+          type: string
+        checkId:
+          type: string
+          nullable: true
+        guideId:
+          type: string
+        guideTitle:
+          type: string
+        mapPosition:
+          $ref: '#/components/schemas/AlertMapPosition'
+        recommendations:
+          type: array
+          items:
+            $ref: '#/components/schemas/AlertRecommendationStep'
+        affectedFarmers:
+          type: array
+          items:
+            $ref: '#/components/schemas/AlertAffectedFarmer'
+        timeline:
+          type: array
+          items:
+            $ref: '#/components/schemas/AlertTimelineEntry'
+        notifications:
+          type: array
+          items:
+            $ref: '#/components/schemas/FarmerBroadcastRecord'
+
+    AlertsSyncResponse:
+      type: object
+      required: [lastSyncedLabel, updatedCount]
+      properties:
+        lastSyncedLabel:
+          type: string
+        updatedCount:
+          type: integer
+
+    UpdateAlertStatusBody:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/AlertStatus'
+        note:
+          type: string
+
+    BroadcastAlertBody:
+      type: object
+      required: [channel, targetLabel, message]
+      properties:
+        channel:
+          $ref: '#/components/schemas/BroadcastChannel'
+        targetLabel:
+          type: string
+        message:
+          type: string
+
+    UpdateFarmerFollowUpBody:
+      type: object
+      required: [followUpStatus]
+      properties:
+        followUpStatus:
+          $ref: '#/components/schemas/FarmerFollowUpStatus'
+
+    # --- Knowledge Library ---
+    KnowledgeCategoryId:
+      type: string
+      enum:
+        - sau-benh-hai
+        - dinh-duong-dat
+        - canh-tac-ben-vung
+        - thu-hoach
+        - tieu-chuan-xuat-khau
+
+    KnowledgeSubTopicId:
+      type: string
+      enum:
+        - gi-sat
+        - nam-hong
+        - dom-mat-cua
+        - rep-sap-hai-re
+        - sau-duc-than-canh
+        - bon-phan-can-doi
+        - cai-tao-dat
+        - tia-canh-tao-tan
+        - tuoi-tieu-mua-kho
+        - thu-hai-qua-chin
+        - so-che-u-len-men
+        - truy-xuat-nguon-goc
+
+    KnowledgeQuickTopic:
+      type: string
+      enum: [all, benh-tren-la, dat-phan-bon, thu-hoach, video, da-luu]
+
+    KnowledgeFormat:
+      type: string
+      enum: [article, video]
+
+    KnowledgeChecklistItem:
+      type: object
+      required: [id, label]
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        detail:
+          type: string
+          nullable: true
+
+    KnowledgeDosageSafety:
+      type: object
+      required: [title, dosageNote, safetyPrecautions]
+      properties:
+        title:
+          type: string
+        dosageNote:
+          type: string
+        safetyPrecautions:
+          type: array
+          items:
+            type: string
+        preHarvestInterval:
+          type: string
+          nullable: true
+
+    KnowledgeArticle:
+      type: object
+      required:
+        - id
+        - title
+        - summary
+        - categoryId
+        - categoryLabel
+        - subTopicId
+        - badgeLabel
+        - quickTopics
+        - format
+        - durationLabel
+        - readMinutesLabel
+        - updatedAt
+        - expertVerified
+        - expertAuthor
+        - image
+        - imageCaption
+        - step1
+        - step2
+        - bookmarked
+        - completedSteps
+        - checkedItems
+        - sharedCount
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        summary:
+          type: string
+        categoryId:
+          $ref: '#/components/schemas/KnowledgeCategoryId'
+        categoryLabel:
+          type: string
+        subTopicId:
+          $ref: '#/components/schemas/KnowledgeSubTopicId'
+        badgeLabel:
+          type: string
+        quickTopics:
+          type: array
+          items:
+            type: string
+            enum: [benh-tren-la, dat-phan-bon, thu-hoach, video]
+        format:
+          $ref: '#/components/schemas/KnowledgeFormat'
+        durationLabel:
+          type: string
+        readMinutesLabel:
+          type: string
+        updatedAt:
+          type: string
+        expertVerified:
+          type: boolean
+        expertAuthor:
+          type: string
+        image:
+          type: string
+        imageCaption:
+          type: string
+        videoPreviewSummary:
+          type: string
+          nullable: true
+        videoChapters:
+          type: array
+          items:
+            type: object
+            required: [time, title]
+            properties:
+              time:
+                type: string
+              title:
+                type: string
+        step1:
+          type: object
+          required:
+            - tocLabel1
+            - tocLabel2
+            - section1Title
+            - section1Intro
+            - observationBullets
+            - section2Title
+            - section2Description
+            - fieldChecklist
+          properties:
+            tocLabel1:
+              type: string
+            tocLabel2:
+              type: string
+            section1Title:
+              type: string
+            section1Intro:
+              type: string
+            observationBullets:
+              type: array
+              items:
+                type: string
+            section2Title:
+              type: string
+            section2Description:
+              type: string
+            fieldChecklist:
+              type: array
+              items:
+                $ref: '#/components/schemas/KnowledgeChecklistItem'
+        step2:
+          type: object
+          required:
+            - tocLabel
+            - sectionTitle
+            - sectionDescription
+            - actionChecklist
+            - dosageSafety
+            - whenToEscalate
+          properties:
+            tocLabel:
+              type: string
+            sectionTitle:
+              type: string
+            sectionDescription:
+              type: string
+            actionChecklist:
+              type: array
+              items:
+                $ref: '#/components/schemas/KnowledgeChecklistItem'
+            dosageSafety:
+              $ref: '#/components/schemas/KnowledgeDosageSafety'
+            whenToEscalate:
+              type: string
+        bookmarked:
+          type: boolean
+        completedSteps:
+          type: array
+          items:
+            type: integer
+            enum: [1, 2]
+        checkedItems:
+          type: object
+          additionalProperties:
+            type: boolean
+        sharedCount:
+          type: integer
+        lastSharedAt:
+          type: string
+          nullable: true
+
+    CategoryTreeNode:
+      type: object
+      required: [id, label, children]
+      properties:
+        id:
+          $ref: '#/components/schemas/KnowledgeCategoryId'
+        label:
+          type: string
+        children:
+          type: array
+          items:
+            type: object
+            required: [subTopicId, label]
+            properties:
+              subTopicId:
+                $ref: '#/components/schemas/KnowledgeSubTopicId'
+              label:
+                type: string
+              linkedArticleId:
+                type: string
+                nullable: true
+
+    KnowledgeProgressPatchBody:
+      type: object
+      properties:
+        step:
+          type: integer
+          enum: [1, 2]
+        checklistItemId:
+          type: string
+        checked:
+          type: boolean
+
+    KnowledgeShareBody:
+      type: object
+      required: [targetGroup]
+      properties:
+        targetGroup:
+          type: string
+        channel:
+          $ref: '#/components/schemas/BroadcastChannel'
+
+    # --- AI & Federated Learning ---
+    TrainingRoundStatus:
+      type: string
+      enum: [ready_to_submit, training, submitted, completed, paused]
+
+    ModelVersionStatus:
+      type: string
+      enum: [deployed, candidate, archived]
+
+    RoundEpochMetric:
+      type: object
+      required: [epoch, trainAccuracy, valAccuracy, loss, durationSec]
+      properties:
+        epoch:
+          type: integer
+        trainAccuracy:
+          type: number
+        valAccuracy:
+          type: number
+        loss:
+          type: number
+        durationSec:
+          type: number
+
+    RoundNodeContribution:
+      type: object
+      required:
+        - memberId
+        - memberName
+        - zoneLabel
+        - samplesCount
+        - localEpochs
+        - localAccuracy
+        - uploadStatus
+        - weightSharePct
+        - updatedAt
+      properties:
+        memberId:
+          type: string
+        memberName:
+          type: string
+        zoneLabel:
+          type: string
+        samplesCount:
+          type: integer
+        localEpochs:
+          type: integer
+        localAccuracy:
+          type: number
+        uploadStatus:
+          type: string
+          enum: [submitted, pending, excluded]
+        weightSharePct:
+          type: number
+        updatedAt:
+          type: string
+
+    RoundAuditLogItem:
+      type: object
+      required: [id, timestamp, actor, action, detail, tone]
+      properties:
+        id:
+          type: string
+        timestamp:
+          type: string
+        actor:
+          type: string
+        action:
+          type: string
+        detail:
+          type: string
+        tone:
+          type: string
+          enum: [emerald, amber, slate]
+
+    TrainingRoundRecord:
+      type: object
+      required:
+        - id
+        - roundNumber
+        - code
+        - title
+        - objective
+        - status
+        - deadline
+        - startedAt
+        - localImagesCount
+        - totalCoopImages
+        - localEpochsDone
+        - localEpochsTotal
+        - readinessPct
+        - participatingNodesCount
+        - targetNodesCount
+        - aggregatedAccuracy
+        - aggregatedLoss
+        - privacyEpsilonUsed
+        - baseModelVersionId
+        - epochMetrics
+        - nodeContributions
+        - auditLog
+      properties:
+        id:
+          type: string
+        roundNumber:
+          type: integer
+        code:
+          type: string
+        title:
+          type: string
+        objective:
+          type: string
+        status:
+          $ref: '#/components/schemas/TrainingRoundStatus'
+        deadline:
+          type: string
+        startedAt:
+          type: string
+        completedAt:
+          type: string
+          nullable: true
+        localImagesCount:
+          type: integer
+        totalCoopImages:
+          type: integer
+        localEpochsDone:
+          type: integer
+        localEpochsTotal:
+          type: integer
+        readinessPct:
+          type: number
+        participatingNodesCount:
+          type: integer
+        targetNodesCount:
+          type: integer
+        aggregatedAccuracy:
+          type: number
+        aggregatedLoss:
+          type: number
+        privacyEpsilonUsed:
+          type: number
+        baseModelVersionId:
+          type: string
+        outputModelVersionId:
+          type: string
+          nullable: true
+        gradientHash:
+          type: string
+          nullable: true
+        epochMetrics:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoundEpochMetric'
+        nodeContributions:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoundNodeContribution'
+        auditLog:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoundAuditLogItem'
+
+    DiseaseClassMetric:
+      type: object
+      required: [diseaseKey, diseaseName, precision, recall, f1Score, previousF1, supportSamples]
+      properties:
+        diseaseKey:
+          type: string
+          enum: [rust, eyespot, mealybug, pink_disease, healthy]
+        diseaseName:
+          type: string
+        precision:
+          type: number
+        recall:
+          type: number
+        f1Score:
+          type: number
+        previousF1:
+          type: number
+        supportSamples:
+          type: integer
+
+    ModelVersionRecord:
+      type: object
+      required:
+        - id
+        - displayName
+        - status
+        - accuracy
+        - macroF1
+        - inferenceLatencyMs
+        - modelSizeMb
+        - updatedAt
+        - sourceRoundId
+        - sourceRoundLabel
+        - summary
+        - highlightNote
+        - releaseNotes
+        - diseaseMetrics
+      properties:
+        id:
+          type: string
+        displayName:
+          type: string
+        status:
+          $ref: '#/components/schemas/ModelVersionStatus'
+        accuracy:
+          type: number
+        macroF1:
+          type: number
+        inferenceLatencyMs:
+          type: number
+        modelSizeMb:
+          type: number
+        accuracyDeltaLabel:
+          type: string
+          nullable: true
+        updatedAt:
+          type: string
+        sourceRoundId:
+          type: string
+        sourceRoundLabel:
+          type: string
+        summary:
+          type: string
+        highlightNote:
+          type: string
+        releaseNotes:
+          type: array
+          items:
+            type: string
+        diseaseMetrics:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiseaseClassMetric'
+
+    FarmNodeRecord:
+      type: object
+      required:
+        - memberId
+        - memberName
+        - phone
+        - address
+        - plotsCount
+        - datasetImages
+        - localAccuracy
+        - eligible
+        - deviceLabel
+        - lastSyncAt
+        - privacyVerified
+      properties:
+        memberId:
+          type: string
+        memberName:
+          type: string
+        phone:
+          type: string
+        address:
+          type: string
+        plotsCount:
+          type: integer
+        datasetImages:
+          type: integer
+        localAccuracy:
+          type: number
+        eligible:
+          type: boolean
+        deviceLabel:
+          type: string
+        lastSyncAt:
+          type: string
+        privacyVerified:
+          type: boolean
+
+    FlPrivacySettings:
+      type: object
+      required:
+        - aggregationStrategy
+        - epsilonBudget
+        - deltaParam
+        - minNodesRequired
+        - localEpochs
+        - learningRate
+        - batchSize
+        - secureAggregationEnabled
+        - keepRawImagesOnFarm
+        - autoEvaluateCandidate
+      properties:
+        aggregationStrategy:
+          type: string
+          enum: [FedAvg, FedProx, SecureAgg-FedAvg]
+        epsilonBudget:
+          type: number
+        deltaParam:
+          type: string
+        minNodesRequired:
+          type: integer
+        localEpochs:
+          type: integer
+        learningRate:
+          type: number
+        batchSize:
+          type: integer
+        secureAggregationEnabled:
+          type: boolean
+        keepRawImagesOnFarm:
+          type: boolean
+          default: true
+        autoEvaluateCandidate:
+          type: boolean
+
+    AiModelsStoreState:
+      type: object
+      required: [federationPaused, activeRoundId, rounds, models, nodes, settings]
+      properties:
+        federationPaused:
+          type: boolean
+        activeRoundId:
+          type: string
+        rounds:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrainingRoundRecord'
+        models:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModelVersionRecord'
+        nodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/FarmNodeRecord'
+        settings:
+          $ref: '#/components/schemas/FlPrivacySettings'
+
+    CreateTrainingRoundBody:
+      type: object
+      required: [title, objective, deadline, targetNodesCount, localEpochsTotal]
+      properties:
+        title:
+          type: string
+        objective:
+          type: string
+        deadline:
+          type: string
+        targetNodesCount:
+          type: integer
+          minimum: 1
+        localEpochsTotal:
+          type: integer
+          minimum: 1
+
+    SubmitRoundUpdateBody:
+      type: object
+      properties:
+        note:
+          type: string
+        gradientHash:
+          type: string
+
+    RollbackModelBody:
+      type: object
+      properties:
+        reason:
+          type: string

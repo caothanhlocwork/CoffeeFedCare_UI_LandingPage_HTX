@@ -1,0 +1,146 @@
+@import "tailwindcss";
+@import "./styles/tokens.css";
+
+/* Height-driven breakpoints: spacing must follow viewport HEIGHT, not width */
+@custom-variant mid (@media (min-height: 820px));
+@custom-variant tall (@media (min-height: 960px));
+@custom-variant short (@media (max-height: 640px));
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    font-family: var(--font-sans);
+    font-variation-settings: "wdth" 100;
+    background-color: var(--color-canvas);
+    color: var(--color-ink-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background-color: var(--color-mint-soft);
+    color: var(--color-brand-forest-dark);
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--color-brand-deep);
+    outline-offset: 2px;
+  }
+
+  button:disabled,
+  input:disabled,
+  select:disabled,
+  textarea:disabled {
+    cursor: not-allowed;
+  }
+
+  button:not(:disabled):active {
+    transform: translateY(0.5px);
+  }
+}
+
+/* Landing page micro-interactions (/emilkowalski) */
+@keyframes landingHeroEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hero-enter {
+  animation: landingHeroEnter 320ms var(--ease-out-expo) both;
+}
+
+.hero-enter-delay-1 {
+  animation: landingHeroEnter 320ms var(--ease-out-expo) 60ms both;
+}
+
+.hero-enter-delay-2 {
+  animation: landingHeroEnter 320ms var(--ease-out-expo) 110ms both;
+}
+
+.landing-btn {
+  transition:
+    transform 160ms var(--ease-out-expo),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.landing-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.landing-card {
+  transition:
+    transform 200ms var(--ease-out-expo),
+    border-color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+.landing-nav-link {
+  position: relative;
+  transition: color 180ms ease;
+}
+
+.landing-nav-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 2px;
+  border-radius: 9999px;
+  background-color: var(--color-primary-solid);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 200ms var(--ease-out-expo);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .landing-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--color-border-interactive);
+    box-shadow: var(--shadow-card-hover);
+  }
+
+  .landing-nav-link:hover::after {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .hero-enter,
+  .hero-enter-delay-1,
+  .hero-enter-delay-2 {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .landing-btn,
+  .landing-card,
+  .landing-nav-link::after {
+    transition: none;
+  }
+}

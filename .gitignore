@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Production build outputs
+dist/
+dist-ssr/
+
+# Local verification artifacts, agent skill caches & temp scripts
+.tmp/
+.agents/
+.agent/
+.claude/
+.taste-skill/
+.impeccable/
+coverage/
+
+# Environment & local overrides
+*.local
+.env
+.env.*
+!.env.example
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.log
+.vscode/*
+!.vscode/extensions.json
